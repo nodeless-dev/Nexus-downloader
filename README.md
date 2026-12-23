@@ -21,7 +21,7 @@ Le Compose reste minimal :
 ```yaml
 services:
   nexus-downloader:
-    image: ghcr.io/nodeless-dev/nexus-downloader:1.0.1
+    image: ghcr.io/nodeless-dev/nexus-downloader:1.0.2
     ports:
       - "8000:8000"
     volumes:
@@ -66,11 +66,17 @@ nouvelle release et relancer `up -d`. Pour changer le port, modifier seulement
 
 ## Fiabilité et limites
 
-- Deux téléchargements actifs, quatre flux par fichier, 32 demandes en cours ou en attente ; l'envoi d'une collection attend les places disponibles.
+- Deux téléchargements actifs, huit connexions HTTP/1.1 par fichier, 32 demandes en cours ou en attente ; l'envoi d'une collection attend les places disponibles.
+- Détection des plages avec une requête `Range: bytes=0-0`, même si le serveur ne fournit pas `Accept-Ranges` sur les réponses HEAD.
+- Résolution par lien NXM signé depuis la page Nexus authentifiée, puis repli sur la méthode par cookie et l'API.
 - Délais réseau, trois essais et repli sur un flux unique si les plages ne sont pas respectées.
 - Vérification TLS, des plages et des tailles annoncées ; assemblage sur disque.
 - Publication du fichier final seulement après validation, sans écrasement des fichiers existants.
 - Mémoire bornée, arrêt SIGTERM/Ctrl+C, contrôle Docker via `/healthz`.
+
+Les logs indiquent le nombre de connexions utilisées et les éventuels replis sur
+un flux unique. La résolution NXM et les huit connexions reprennent les mécanismes
+du projet initial ; elles ne garantissent pas la suppression d'une limite appliquée par Nexus au compte ou à l'adresse IP.
 
 La configuration et les archives persistent ; la file et son historique restent
 en mémoire. Relancer les téléchargements interrompus après un redémarrage.

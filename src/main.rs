@@ -337,7 +337,7 @@ async fn main() -> Result<()> {
         pending: Arc::new(Semaphore::new(32)),
         api,
         cdn,
-        streams: number("NEXUS_DOWNLOAD_STREAMS", 4, 8)?,
+        streams: number("NEXUS_DOWNLOAD_STREAMS", 8, 8)?,
         shutdown,
     });
     let address = std::env::var("NEXUS_LISTEN").unwrap_or("127.0.0.1:8000".into());

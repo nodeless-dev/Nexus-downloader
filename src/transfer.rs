@@ -77,26 +77,46 @@ pub async fn download(
     let parent = target.parent().context("Invalid download directory")?;
     let mut total = 0;
     let mut ranges = false;
+    // Probe a real range: several CDNs omit Accept-Ranges on HEAD even though
+    // they support byte ranges. Do not silently disable parallel downloading.
     if let Ok(response) = client
-        .head(url)
+        .get(url)
+        .header("Range", "bytes=0-0")
         .header("Accept-Encoding", "identity")
         .send()
         .await
     {
-        if response.status().is_success() {
+        if response.status() == StatusCode::PARTIAL_CONTENT {
+            if let Some(size) = response
+                .headers()
+                .get("content-range")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.strip_prefix("bytes 0-0/"))
+                .and_then(|value| value.parse::<u64>().ok())
+                .filter(|size| *size > 0)
+            {
+                total = size;
+                ranges = true;
+            }
+        } else if response.status() == StatusCode::OK {
             total = response
                 .headers()
                 .get("content-length")
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.parse::<u64>().ok())
                 .unwrap_or(0);
-            ranges = response
-                .headers()
-                .get("accept-ranges")
-                .is_some_and(|value| value == "bytes");
         }
     }
     for attempt in 0..3 {
+        let connections = if ranges && total > 3 * 1024 * 1024 {
+            streams
+        } else {
+            1
+        };
+        println!(
+            "Download transport: {connections} HTTP/1.1 connections (attempt {})",
+            attempt + 1
+        );
         progress(0, total);
         let temporary = tempfile::Builder::new()
             .prefix(".nexus-part-")
@@ -169,6 +189,7 @@ pub async fn download(
             _ => {}
         }
         ranges = false; // Retry via one stream when a CDN ignores ranges.
+        eprintln!("Transfer interrupted; next attempt uses a single connection");
         tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
     }
     unreachable!()
