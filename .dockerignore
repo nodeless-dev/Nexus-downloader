@@ -1,0 +1,11 @@
+.git
+.env
+data
+config
+downloads
+secrets
+target
+**/__pycache__
+**/*.pyc
+gui/gui_config.json
+.nexus_config.json

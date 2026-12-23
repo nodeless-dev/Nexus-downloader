@@ -1,0 +1,5 @@
+# Local build: docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  nexus-downloader:
+    build: .
+    image: nexus-downloader:local

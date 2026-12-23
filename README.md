@@ -1,142 +1,115 @@
-<a name="top"></a>
-<p align="center">
-  <img src="logo.png" alt="Nexus Direct Downloader Logo" width="220px"/>
-</p>
+# Nexus Downloader — Rust + Docker
 
-# Nexus Direct Downloader
+Fork de [adamikoo/Nexus-downloader](https://github.com/adamikoo/Nexus-downloader).
+Backend **Rust (Axum/Tokio)**, interface **React/Tailwind** d'origine conservée.
+Usage local, sans authentification et sans fichier `.env`.
 
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![JavaScript](https://img.shields.io/badge/Language-JavaScript%20%2F%20React-yellow?style=flat-square&logo=javascript&logoColor=white)](#)
-[![OS](https://img.shields.io/badge/OS-Windows-0078D4?style=flat-square&logo=windows&logoColor=white)](#)
-[![Library](https://img.shields.io/badge/Impersonation-curl__cffi%20(Chrome%20124)-ff69b4?style=flat-square)](#)
-[![API](https://img.shields.io/badge/API-NexusMods%20v2%20GraphQL-red?style=flat-square)](#)
-[![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
-[![Free](https://img.shields.io/badge/free_for_personal_use-brightgreen?style=flat-square)](#)
+## Démarrage
 
-⭐ Star us on GitHub — your support motivates us a lot! 🙏😊
+Télécharger `compose.release.yaml` depuis la [dernière release](https://github.com/nodeless-dev/Nexus-downloader/releases/latest), puis :
 
-[![Share](https://img.shields.io/badge/share-000000?logo=x&logoColor=white)](https://x.com/intent/tweet?text=Check%20out%20this%20project%20on%20GitHub:%20https://github.com/adamikoo/Restaurace29%20%23NexusMods%20%23Modding%20%23Python%20%23Web)
-[![Share](https://img.shields.io/badge/share-1877F2?logo=facebook&logoColor=white)](https://www.facebook.com/sharer/sharer.php?u=https://github.com/adamikoo/Restaurace29)
-[![Share](https://img.shields.io/badge/share-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/sharing/share-offsite/?url=https://github.com/adamikoo/Restaurace29)
-[![Share](https://img.shields.io/badge/share-FF4500?logo=reddit&logoColor=white)](https://www.reddit.com/submit?title=Check%20out%20this%20project%20on%20GitHub:%20https://github.com/adamikoo/Restaurace29)
-
----
-
-> [!CAUTION]
-> ### ⚠️ LEGAL DISCLAIMER & TERMS OF SERVICE NOTICE
-> This project is an **independent, open-source educational utility** and is **not** affiliated, associated, authorized, endorsed by, or in any way officially connected with Nexus Mods (Blackwood Technologies Ltd) or any of its subsidiaries.
->
-> 1. **Terms of Service**: Nexus Mods' Terms of Service and API Guidelines prohibit the unauthorized scraping or artificial bypass of download restrictions (such as speed limits imposed on non-premium accounts). Using session cookie extraction to bypass premium limits may violate their Terms of Service and could result in account suspension, ban, or restriction by Nexus Mods.
-> 2. **No Liability**: The authors, contributors, and maintainers of this repository assume **no responsibility or liability** for any consequences, account bans, legal actions, damages, or losses resulting from your use of this software. You use this software **entirely at your own risk**.
-> 3. **Data Privacy**: Your API keys and session cookies are stored **strictly locally** in `gui_config.json` on your own machine. This application makes no external connections other than directly to official `api.nexusmods.com` and `nexusmods.com` endpoints.
-> 4. **No Commercial Use**: This tool is provided solely for personal educational research. Do not sell, distribute commercially, or utilize this tool to offer commercial bypass services.
-
----
-
-## Table of Contents
-- [About](#-about)
-- [Key Features](#-key-features)
-- [Aesthetic Redesign](#-aesthetic-redesign)
-- [System Requirements](#-system-requirements)
-- [Installation Guide](#-installation-guide)
-- [Configuration Settings](#-configuration-settings)
-- [License](#-license)
-- [Disclaimer & Credits](#-disclaimer--credits)
-
----
-
-## 🚀 About
-
-**Nexus Direct Downloader** is a high-performance local web panel designed to optimize and accelerate mod downloads from Nexus Mods. 
-
-Normally, free accounts on Nexus Mods are subject to severe download speed capping (e.g. 1.5MB/s to 3MB/s) and are forced to open browser tabs to wait through a 5-second countdown timer for every mod. 
-
-This utility leverages **advanced multithreaded chunk downloads** alongside local browser session cookie delegation to bypass these restrictions. By mimicking authentic browser-based Chrome TLS fingerprinted requests, it secures direct CDN linkages, enabling download speeds up to **10x to 20x faster** than normal free browser queries—fully automated, in parallel, and with zero manual clicks.
-
----
-
-## ✨ Key Features
-
-| Feature | Description | Implementation Details |
-| :--- | :--- | :--- |
-| **8x Concurrent Streams** | Splits files into 8 parallel ranges for maximum download speed | Utilizes HTTP `Range` headers to download chunks concurrently, then stitches them instantly in local memory. |
-| **Cloudflare Bypass** | Passes Cloudflare TLS fingerprint checks | Leverages Chrome impersonation (`curl_cffi` / TLS Client) to prevent Cloudflare blocks on session requests. |
-| **Instant Collection Parser** | Loads entire Nexus mod collections in milliseconds | Highly optimized v2 GraphQL request via `latestPublishedRevision` reducing overhead from 15-second timeouts to **0.48s**. |
-| **Bulk Mod Downloader** | Trigger downloads for hundreds of mods in a single click | Queue systems inside React with a 150ms stagger interval to prevent connection collisions or rate-limits. |
-| **Local Explorer Integration** | Seamless Windows Explorer controls | Integrates native Tkinter folder picker and launches local Windows directories from the UI dashboard. |
-| **Secure Key Handling** | 100% Local data persistence | Keeps sensitive personal API keys and session cookies strictly in a local file (`gui_config.json`). |
-
----
-
-## 🎨 Aesthetic Redesign
-
-The dashboard is built using modern web layouts for a premium, clean experience:
-- **Minimalist Light Style**: Built on warm-white backgrounds (`#f8fafc`), clean border highlights (`#e2e8f0`), and soft drop shadows (`shadow-soft`).
-- **Brand Dark Red Accent**: Elegant dark brand red colors (`#990000`) matching the logo's red accent for buttons, status indicators, badges, and progress tracks.
-- **Zero Gradients & Zero Emojis**: Crisp flat-vector outlines and clean SVGs replace distracting neon gradients and playful emojis, delivering an executive, high-tech structure.
-
----
-
-## 💻 System Requirements
-
-- **Operating System**: Windows 10 or 11
-- **Python Runtime**: Python 3.8 to 3.12 (with SSL support)
-- **External Dependencies**: `curl_cffi` (for Chrome impersonation support)
-
----
-
-## 📝 Installation Guide
-
-Follow these steps to run the downloader on your Windows machine:
-
-```powershell
-# 1. Clone the repository to your local computer
-git clone https://github.com/adamikoo/Restaurace29.git
-
-# 2. Navigate into the project folder
-cd Restaurace29
-
-# 3. Install required Python library dependencies
-pip install curl-cffi
-
-# 4. Launch the local web server utility
-python run_gui.py
+```sh
+docker compose -f compose.release.yaml up -d
 ```
 
-The script will automatically spin up a local server on port `8000` and open your default web browser to the dashboard panel:
-👉 **Local Web Panel URL:** `http://localhost:8000`
+Ouvrir **http://localhost:8000**, enregistrer la clé API dans **API Settings**,
+puis coller l'URL d'un mod ou d'une collection. Le cookie de session est facultatif.
 
----
+Le Compose reste minimal :
 
-## ⚙️ Configuration Settings
+```yaml
+services:
+  nexus-downloader:
+    image: ghcr.io/nodeless-dev/nexus-downloader:0.1.0
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./config:/data
+      - ./downloads:/downloads
+    restart: unless-stopped
+```
 
-To unlock premium-level speeds and automatic file list loading on a free account, complete these configuration settings in the **API Settings** modal in the top-right corner of the dashboard:
+La release fournit ce Compose avec le **digest exact** de l'image publiée.
+L'image est disponible pour **Linux amd64**, y compris Docker Desktop.
+Le port reste limité à la machine locale.
 
-### 1. Personal API Key (Required for Mod Metadata)
-- Go to your official [Nexus Mods API Access Settings](https://www.nexusmods.com/users/myaccount?tab=api).
-- Scroll down, generate a **Personal API Key**, and paste it into the UI setup.
+## Stockage
 
-### 2. Browser Session Cookie (Required for Speed Limit Bypass)
-To enable the high-speed download bypass on a free account:
-1. Log in to your account at [nexusmods.com](https://www.nexusmods.com/).
-2. Press **F12** to open Developer Tools, go to the **Network** tab, and **Refresh** the page.
-3. Click the very first network request in the list.
-4. Under the **Headers** sub-tab, scroll down to **Request Headers**.
-5. Find the **Cookie:** header (begins with `cf_clearance=...`), copy its **entire, long string value**, and paste it into the **Nexus Browser Cookie** field in the UI settings.
-6. Click **Save Configuration**.
+Les dossiers sont créés **à côté du Compose** :
 
----
+- `./config/config.json` : clé API, cookie et paramètres.
+- `./downloads` : archives téléchargées.
 
-## 📃 License
+Le conteneur prépare les permissions, puis démarre le serveur avec l'UID/GID
+**10001:10001**. Sous Linux, la configuration est protégée par les permissions
+**0700** sur le dossier et **0600** sur le fichier. Les écritures sont atomiques.
+Les identifiants restent en clair sur disque, accessibles à l'administrateur de
+l'hôte ; ils ne sont ni dans l'image, ni servis comme fichiers web, ni renvoyés en clair à l'interface.
+Protéger également les sauvegardes. Aucun chiffrement maison n'est ajouté.
 
-This project is distributed under the [GPL License](https://www.gnu.org/licenses/gpl-3.0.html). 
+Dans les paramètres, `********` conserve une valeur existante ; vider le champ
+puis enregistrer la supprime. Aucun identifiant ne va dans le Compose.
+**Choose Folder** accepte un chemin interne comme `/downloads/skyrim`.
+**Open Folder** rappelle où récupérer les fichiers sur l'hôte.
 
-You are free to use, modify, and distribute this software for personal and educational purposes, provided all legal disclaimers, credits, and copyright notices remain intact.
+Pour arrêter ou consulter les logs :
 
----
+```sh
+docker compose -f compose.release.yaml down
+docker compose -f compose.release.yaml logs --tail=100
+```
 
-## 🗨️ Contacts & Feedback
+Les deux dossiers sont conservés. Pour mettre à jour, récupérer le Compose de la
+nouvelle release et relancer `up -d`. Pour changer le port, modifier seulement
+`8000` à gauche de `:8000` dans la ligne de publication du port.
 
-For questions, troubleshooting, or code improvements, feel free to contribute to this repository
+## Fiabilité et limites
 
-[Back to top](#top)
+- Deux téléchargements actifs, quatre flux par fichier, 32 demandes en cours ou en attente ; l'envoi d'une collection attend les places disponibles.
+- Délais réseau, trois essais et repli sur un flux unique si les plages ne sont pas respectées.
+- Vérification TLS, des plages et des tailles annoncées ; assemblage sur disque.
+- Publication du fichier final seulement après validation, sans écrasement des fichiers existants.
+- Mémoire bornée, arrêt SIGTERM/Ctrl+C, contrôle Docker via `/healthz`.
+
+La configuration et les archives persistent ; la file et son historique restent
+en mémoire. Relancer les téléchargements interrompus après un redémarrage.
+Un arrêt forcé peut laisser des dossiers cachés `.nexus-part-*`, supprimables
+lorsque le service est arrêté.
+
+**Le client Rust ne reproduit pas l'empreinte TLS Chrome de `curl_cffi`.**
+Nexus ou Cloudflare peuvent refuser la méthode par cookie. L'API peut demander
+un compte Premium pour délivrer les liens. Aucun contournement ni gain de débit
+n'est garanti. React/Tailwind/Babel restent chargés depuis des CDN : le navigateur
+doit accéder à Internet et ces scripts tiers s'exécutent dans la page.
+
+## Développement
+
+Rust 1.99 et Docker Compose v2 :
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo run --locked
+```
+
+En natif : `127.0.0.1:8000`, configuration dans `./data`, archives dans `./downloads`.
+Pour construire l'image localement :
+
+```sh
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```
+
+La CI contrôle le code et démarre le conteneur. Un tag `vX.Y.Z` publie l'image
+GHCR, `compose.release.yaml` fixé au digest et `SHA256SUMS` dans une release.
+Le package GHCR doit être public pour permettre le téléchargement anonyme.
+
+## Origine et licence
+
+Projet et interface d'origine : **adamikoo / Adam Kohoutek**. L'historique Git et le
+[README initial](UPSTREAM_README.md), avec ses mentions et avertissements, sont conservés.
+Ce dernier est historique ; cette page décrit le fork Rust.
+Le projet initial indique une licence [GPL](https://www.gnu.org/licenses/gpl-3.0.html)
+sans fournir de fichier de licence ni préciser explicitement la version dans le texte.
+Cette attribution est conservée. Le projet n'est pas affilié à Nexus Mods ; les
+conditions d'utilisation du service continuent de s'appliquer.

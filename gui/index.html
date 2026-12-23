@@ -134,10 +134,11 @@
 
         function App() {
             const [modUrl, setModUrl] = useState("");
-            const [downloadFolder, setDownloadFolder] = useState("C:\\Users\\adamk\\Downloads\\NexusMods");
+            const [downloadFolder, setDownloadFolder] = useState("");
             const [analyzedMod, setAnalyzedMod] = useState(null);
             const [modFiles, setModFiles] = useState([]);
             const [analyzing, setAnalyzing] = useState(false);
+            const [bulkQueuing, setBulkQueuing] = useState(false);
             const [analyzeError, setAnalyzeError] = useState("");
             
             // Server Config & Downloads
@@ -186,15 +187,20 @@
                     if (data.success) {
                         fetchSettings();
                         setSettingsOpen(false);
+                    } else {
+                        alert(data.error || "Could not save configuration");
                     }
                 })
-                .catch(err => console.error("Error saving settings:", err));
+                .catch(err => alert(`Error saving settings: ${err.message}`));
             };
 
             const handleFolderSelect = () => {
+                const path = prompt("Destination on the server (inside the downloads folder):", downloadFolder);
+                if (path === null) return;
                 fetch("/api/folder/select", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" }
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ path })
                 })
                 .then(res => res.json())
                 .then(data => {
@@ -204,16 +210,23 @@
                         fetch("/api/settings", {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ api_key: settings.api_key, sid_cookie: settings.sid_cookie, custom_paths: [data.path] })
-                        }).then(fetchSettings);
+                            body: JSON.stringify({ custom_paths: [data.path] })
+                        }).then(res => res.json()).then(saved => {
+                            if (!saved.success) alert(saved.error || "Could not save destination");
+                            fetchSettings();
+                        });
                     } else if (data.error && data.error !== "Selection cancelled") {
                         alert(`Folder select error: ${data.error}`);
                     }
                 })
-                .catch(err => alert("Error opening folder picker dialog"));
+                .catch(err => alert(`Error selecting destination: ${err.message}`));
             };
 
             const handleFolderOpen = () => {
+                if (settings.headless) {
+                    alert("Files are saved on the Docker host, in the downloads folder mounted to /downloads.");
+                    return;
+                }
                 fetch("/api/folder/open", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -268,20 +281,30 @@
                 });
             };
 
-            const handleDownloadFile = (file) => {
+            const handleDownloadFile = (file, waitForSpace = false) => {
                 if (!analyzedMod) return;
-                fetch("/api/download", {
+                const name = (file.file_name || file.name || `mod_${file.file_id}.zip`).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").replace(/[. ]+$/, "");
+                const submit = () => fetch("/api/download", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         game_id: file.game_id || analyzedMod.game_id,
                         mod_id: file.mod_id || analyzedMod.mod_id,
                         file_id: file.file_id,
-                        file_name: file.name.endsWith(".zip") || file.name.endsWith(".rar") || file.name.endsWith(".7z") ? file.name : `${file.name}.zip`,
+                        file_name: file.file_name || /\.(zip|rar|7z)$/i.test(name) ? name : `${name}.zip`,
                         download_dir: downloadFolder,
                         mod_name: file.mod_name || analyzedMod.name
                     })
-                })
+                });
+                const send = async () => {
+                    let response = await submit();
+                    while (waitForSpace && response.status === 429) {
+                        await new Promise(resolve => setTimeout(resolve, 1500));
+                        response = await submit();
+                    }
+                    return response;
+                };
+                return send()
                 .then(res => {
                     if (!res.ok) {
                         return res.json().then(data => { throw new Error(data.error || "Failed to start download") });
@@ -291,6 +314,7 @@
                 .then(data => {
                     if (data.success) {
                         fetchDownloads();
+                        return true;
                     } else if (data.is_free_user) {
                         if (confirm("⚡ Direct API download is a Nexus Mods Premium-only feature.\n\nWOULD YOU LIKE TO UNLOCK 100% FREE AUTOMATIC HIGH-SPEED DOWNLOADS?\n\nYou can bypass this limit entirely by extracting your browser's 'nexusmods_session' (or 'sid') session cookie and pasting it in the settings panel!\n\nClick OK to open the settings panel now and configure your session cookie, or Cancel to open the browser page to download manually.")) {
                             setSettingsOpen(true);
@@ -301,7 +325,7 @@
                         alert(`Download failed: ${data.error}`);
                     }
                 })
-                .catch(err => alert(`Download failed to initiate: ${err.message}`));
+                .catch(err => { alert(`Download failed to initiate: ${err.message}`); return false; });
             };
 
             return (
@@ -349,7 +373,7 @@
                                     <h1 className="text-2xl font-black font-outfit text-zinc-850">
                                         Direct Mod URL Downloader
                                     </h1>
-                                    <p className="text-xs text-zinc-500 mt-1">Paste any Nexus Mod page link and download directly to your selected Windows directory at top speeds.</p>
+                                    <p className="text-xs text-zinc-500 mt-1">Paste a Nexus Mods link and download directly to your server's downloads folder.</p>
                                 </div>
 
                                 <form onSubmit={handleAnalyzeUrl} className="flex flex-col md:flex-row gap-3">
@@ -495,21 +519,25 @@
                                                          <span className="w-2 h-2 rounded-full bg-accentRed animate-pulse"></span>
                                                          Collection Mode Active
                                                      </span>
-                                                     <span className="text-[11px] text-zinc-500 block mt-0.5">Ready to download all {modFiles.length} mods concurrently at maximum internet speed.</span>
+                                                     <span className="text-[11px] text-zinc-500 block mt-0.5">Queue all {modFiles.length} files. Active downloads are limited by the server.</span>
                                                  </div>
                                                  <button
-                                                     onClick={() => {
+                                                     disabled={bulkQueuing}
+                                                     onClick={async () => {
                                                          if (confirm(`Begin download for all ${modFiles.length} mods in this collection?`)) {
-                                                             modFiles.forEach((file, idx) => {
-                                                                 setTimeout(() => {
-                                                                     handleDownloadFile(file);
-                                                                 }, idx * 150);
-                                                             });
+                                                             setBulkQueuing(true);
+                                                             try {
+                                                                 for (const file of modFiles) {
+                                                                     if (!await handleDownloadFile(file, true)) break;
+                                                                 }
+                                                             } finally {
+                                                                 setBulkQueuing(false);
+                                                             }
                                                          }
                                                      }}
                                                      className="px-4 py-2 bg-accentRed hover:bg-accentRedHover text-white font-extrabold text-[11px] rounded-lg transition-all shadow shadow-red-500/10 active:scale-95 flex items-center gap-1.5 self-end sm:self-auto"
                                                  >
-                                                     Download All Mods
+                                                     {bulkQueuing ? "Queueing..." : "Download All Mods"}
                                                  </button>
                                              </div>
                                          )}
@@ -590,7 +618,7 @@
                                                          "bg-zinc-150/80 text-zinc-700 border-zinc-250/40"
                                                      }`}>{dl.status}</span>
                                                  </div>
-                                                 <div className="text-[10px] text-zinc-400 font-medium truncate mt-1">Target Folder: <span className="font-mono text-zinc-500">{downloadFolder}</span></div>
+                                                 <div className="text-[10px] text-zinc-400 font-medium truncate mt-1" title={dl.save_path}>Saved to: <span className="font-mono text-zinc-500">{dl.save_path}</span></div>
                                              </div>
 
                                              {/* Progress slider bar */}
@@ -636,7 +664,7 @@
                                 <div className="space-y-4">
                                     <div>
                                         <label className="text-[10px] font-black uppercase tracking-wider text-zinc-400 block mb-1.5">
-                                            Nexus Browser Cookie Header String <span className="text-accentRed font-bold font-sans text-[9px] px-1.5 py-0.25 rounded bg-red-50 border border-red-200/80 ml-1">FREE BYPASS</span>
+                                            Nexus Browser Cookie Header String <span className="text-accentRed font-bold font-sans text-[9px] px-1.5 py-0.25 rounded bg-red-50 border border-red-200/80 ml-1">OPTIONAL</span>
                                         </label>
                                         <input
                                             id="sidcookie-input"
@@ -646,11 +674,7 @@
                                             className="w-full text-xs bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-3 text-zinc-800 focus:outline-none focus:border-accentRed/50"
                                         />
                                         <span className="text-[10px] text-zinc-400 mt-2 block leading-normal">
-                                            <strong>Bypass instructions (Bypasses Cloudflare)</strong>: Log in to Nexus Mods on your browser. <br/>
-                                            1. Press <strong>F12</strong> to open Developer Tools -> go to the <strong>Network</strong> tab -> **Refresh** the Nexus page. <br/>
-                                            2. Click the very first request in the list (representing the loaded page). <br/>
-                                            3. Under the <strong>Headers</strong> sub-tab, scroll down to <strong>Request Headers</strong>. <br/>
-                                            4. Locate the <strong>Cookie:</strong> header, copy its <strong>entire, long value</strong>, and paste it here!
+                                            Optional session cookie. Nexus or Cloudflare may reject this method. Stored values are masked; clear the field to remove a saved cookie.
                                         </span>
                                     </div>
 
@@ -665,6 +689,7 @@
                                         />
                                         <span className="text-[10px] text-zinc-400 mt-2 block leading-normal">
                                             Required to load mod info and file lists: <br/>
+                                            Stored values are masked; clear the field to remove the saved key. <br/>
                                             <a href="https://www.nexusmods.com/users/myaccount?tab=api" target="_blank" className="text-accentRed hover:underline inline-block mt-1 font-semibold">Nexus Profile API Tab</a>
                                         </span>
                                     </div>
