@@ -20,7 +20,7 @@ Le Compose reste minimal :
 ```yaml
 services:
   nexus-downloader:
-    image: ghcr.io/nodeless-dev/nexus-downloader:0.1.0
+    image: ghcr.io/nodeless-dev/nexus-downloader:1.0
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -100,7 +100,7 @@ Pour construire l'image localement :
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
-La CI contrôle le code et démarre le conteneur. Un tag `vX.Y.Z` publie l'image
+La CI contrôle le code et démarre le conteneur. Le tag `1.0` (puis les tags `vX.Y.Z`) publie l'image
 GHCR, `compose.release.yaml` fixé au digest et `SHA256SUMS` dans une release.
 Le package GHCR doit être public pour permettre le téléchargement anonyme.
 

@@ -1,6 +1,6 @@
 services:
   nexus-downloader:
-    image: ghcr.io/nodeless-dev/nexus-downloader:0.1.0
+    image: ghcr.io/nodeless-dev/nexus-downloader:1.0
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

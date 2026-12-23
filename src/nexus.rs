@@ -69,13 +69,13 @@ pub fn cdn_allowed(url: &Url) -> bool {
 
 pub fn clients() -> Result<(Client, Client)> {
     let api = Client::builder()
-        .user_agent("NexusDownloader/0.1.0")
+        .user_agent(concat!("NexusDownloader/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let cdn = Client::builder()
-        .user_agent("NexusDownloader/0.1.0")
+        .user_agent(concat!("NexusDownloader/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
