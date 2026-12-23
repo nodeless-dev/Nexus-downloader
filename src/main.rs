@@ -63,16 +63,12 @@ impl From<anyhow::Error> for ApiError {
 }
 type ApiResult = std::result::Result<Json<Value>, ApiError>;
 
-async fn local_only(request: axum::extract::Request, next: Next) -> Response {
+async fn same_origin(request: axum::extract::Request, next: Next) -> Response {
     let host = request
         .headers()
         .get(header::HOST)
         .and_then(|host| host.to_str().ok())
         .unwrap_or("");
-    let authority = host.parse::<axum::http::uri::Authority>();
-    let local = authority
-        .as_ref()
-        .is_ok_and(|host| matches!(host.host(), "localhost" | "127.0.0.1" | "[::1]"));
     let origin_ok = request.headers().get(header::ORIGIN).is_none_or(|origin| {
         origin
             .to_str()
@@ -82,10 +78,10 @@ async fn local_only(request: axum::extract::Request, next: Next) -> Response {
                 matches!(origin.scheme(), "http" | "https") && origin.authority() == host
             })
     });
-    if !local || !origin_ok {
+    if !origin_ok {
         return ApiError(
             StatusCode::FORBIDDEN,
-            "Only local same-origin access is allowed".into(),
+            "Cross-origin requests are not allowed".into(),
         )
         .into_response();
     }
@@ -116,7 +112,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/api/folder/select", post(folder_select))
         .route("/api/folder/open", post(|| async { Json(json!({"success": false, "error": "Open the mounted downloads folder on your host computer."})) }))
         .layer(DefaultBodyLimit::max(64 * 1024))
-        .layer(middleware::from_fn(local_only))
+        .layer(middleware::from_fn(same_origin))
         .with_state(app)
 }
 

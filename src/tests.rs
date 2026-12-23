@@ -195,10 +195,28 @@ async fn credentials_are_private_masked_and_not_erased_by_path_changes() {
 }
 
 #[tokio::test]
+async fn accepts_lan_addresses_and_hostnames() {
+    let (_temp, app) = fixture();
+    for host in ["192.168.100.200:8000", "nexus.local:8000", "localhost:8000"] {
+        for origin in [None, Some(format!("http://{host}"))] {
+            let mut builder = Request::builder().uri("/api/settings").header("host", host);
+            if let Some(origin) = origin {
+                builder = builder.header("origin", origin);
+            }
+            let response = router(app.clone())
+                .oneshot(builder.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{host}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn rejects_cross_origin_requests_bad_json_and_full_queue() {
     let (_temp, app) = fixture();
     for (host, origin) in [
-        ("evil.test", "http://evil.test"),
+        ("192.168.100.200:8000", "http://evil.test"),
         ("localhost:8000", "https://evil.test"),
     ] {
         let response = router(app.clone())

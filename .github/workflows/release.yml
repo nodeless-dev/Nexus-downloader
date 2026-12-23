@@ -69,12 +69,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           IMAGE="${IMAGE,,}"
-          sed -E "s|image: ghcr.io/.*|image: $IMAGE|" compose.yaml > compose.release.yaml
-          sha256sum compose.release.yaml > SHA256SUMS
+          mkdir -p release
+          sed -E "s|image: ghcr.io/.*|image: $IMAGE|" compose.yaml > release/compose.yaml
+          (cd release && sha256sum compose.yaml > SHA256SUMS)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" compose.release.yaml SHA256SUMS --clobber
+            gh release upload "$GITHUB_REF_NAME" release/compose.yaml release/SHA256SUMS --clobber
             gh release edit "$GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
           else
-            gh release create "$GITHUB_REF_NAME" compose.release.yaml SHA256SUMS \
+            gh release create "$GITHUB_REF_NAME" release/compose.yaml release/SHA256SUMS \
               --title "Nexus Downloader $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md --verify-tag
           fi

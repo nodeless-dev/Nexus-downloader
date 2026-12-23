@@ -2,27 +2,28 @@
 
 Fork de [adamikoo/Nexus-downloader](https://github.com/adamikoo/Nexus-downloader).
 Backend **Rust (Axum/Tokio)**, interface **React/Tailwind** d'origine conservée.
-Usage local, sans authentification et sans fichier `.env`.
+Usage sur le réseau local, sans authentification et sans fichier `.env`.
 
 ## Démarrage
 
-Télécharger `compose.release.yaml` depuis la [dernière release](https://github.com/nodeless-dev/Nexus-downloader/releases/latest), puis :
+Télécharger `compose.yaml` depuis la [dernière release](https://github.com/nodeless-dev/Nexus-downloader/releases/latest), puis :
 
 ```sh
-docker compose -f compose.release.yaml up -d
+docker compose -f compose.yaml up -d
 ```
 
 Ouvrir **http://localhost:8000**, enregistrer la clé API dans **API Settings**,
-puis coller l'URL d'un mod ou d'une collection. Le cookie de session est facultatif.
+puis coller l'URL d'un mod ou d'une collection. Depuis un autre appareil, utiliser
+l'adresse du serveur Docker avec le port 8000. Le cookie de session est facultatif.
 
 Le Compose reste minimal :
 
 ```yaml
 services:
   nexus-downloader:
-    image: ghcr.io/nodeless-dev/nexus-downloader:1.0
+    image: ghcr.io/nodeless-dev/nexus-downloader:1.0.1
     ports:
-      - "127.0.0.1:8000:8000"
+      - "8000:8000"
     volumes:
       - ./config:/data
       - ./downloads:/downloads
@@ -31,7 +32,7 @@ services:
 
 La release fournit ce Compose avec le **digest exact** de l'image publiée.
 L'image est disponible pour **Linux amd64**, y compris Docker Desktop.
-Le port reste limité à la machine locale.
+Le port est publié sur toutes les interfaces du serveur, sans adresse à configurer.
 
 ## Stockage
 
@@ -55,8 +56,8 @@ puis enregistrer la supprime. Aucun identifiant ne va dans le Compose.
 Pour arrêter ou consulter les logs :
 
 ```sh
-docker compose -f compose.release.yaml down
-docker compose -f compose.release.yaml logs --tail=100
+docker compose -f compose.yaml down
+docker compose -f compose.yaml logs --tail=100
 ```
 
 Les deux dossiers sont conservés. Pour mettre à jour, récupérer le Compose de la
@@ -101,7 +102,7 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
 La CI contrôle le code et démarre le conteneur. Le tag `1.0` (puis les tags `vX.Y.Z`) publie l'image
-GHCR, `compose.release.yaml` fixé au digest et `SHA256SUMS` dans une release.
+GHCR, `compose.yaml` fixé au digest et `SHA256SUMS` dans une release.
 Le package GHCR doit être public pour permettre le téléchargement anonyme.
 
 ## Origine et licence
