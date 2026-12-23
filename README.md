@@ -91,8 +91,11 @@ en mémoire. Relancer les téléchargements interrompus après un redémarrage.
 Un arrêt forcé peut laisser des dossiers cachés `.nexus-part-*`, supprimables
 lorsque le service est arrêté.
 
-**Le client Rust ne reproduit pas l'empreinte TLS Chrome de `curl_cffi`.**
-Nexus ou Cloudflare peuvent refuser la méthode par cookie. L'API peut demander
+Les requêtes web par cookie utilisent **`curl_cffi` avec `impersonate="chrome124"`**,
+comme le projet initial. Le backend Rust appelle cet utilitaire Python installé
+dans l'image ; les cookies passent par l'entrée standard, pas par les arguments
+de commande. La vérification des certificats TLS reste activée.
+Nexus ou Cloudflare peuvent néanmoins refuser une session expirée. L'API peut demander
 un compte Premium pour délivrer les liens. Aucun contournement ni gain de débit
 n'est garanti. React et Babel restent chargés depuis des CDN : le navigateur
 doit accéder à Internet et ces scripts tiers s'exécutent dans la page.
@@ -109,6 +112,7 @@ cargo run --locked
 ```
 
 En natif : `127.0.0.1:8000`, configuration dans `./data`, archives dans `./downloads`.
+Pour la résolution par cookie en natif : `python -m pip install -r requirements-browser.txt`.
 Pour construire l'image localement :
 
 ```sh
@@ -118,6 +122,9 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 La CI contrôle le code et démarre le conteneur. Le tag `1.0` (puis les tags `vX.Y.Z`) publie l'image
 GHCR, `compose.yaml` fixé au digest et `SHA256SUMS` dans une release.
 Le package GHCR doit être public pour permettre le téléchargement anonyme.
+Un lancement manuel du workflow Release depuis `main` republie la version indiquée
+dans Cargo.toml, met à jour son tag avec protection contre les modifications concurrentes,
+et remplace le Compose de la release existante.
 
 ## Origine et licence
 

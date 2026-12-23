@@ -1,8 +1,10 @@
 use crate::config::Settings;
 use anyhow::{Context, Result, bail};
 use reqwest::{Client, StatusCode};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 use url::Url;
 
 const API: &str = "https://api.nexusmods.com/v1";
@@ -195,6 +197,58 @@ fn validate_download(value: &str) -> Option<String> {
         .map(|url| url.into())
 }
 
+#[derive(Deserialize)]
+struct BrowserResponse {
+    status: u16,
+    location: Option<String>,
+    text: String,
+}
+
+async fn browser_request(
+    method: &str,
+    url: &Url,
+    cookie: &str,
+    referer: &str,
+    form: Option<Value>,
+) -> Result<BrowserResponse> {
+    let python = std::env::var_os("NEXUS_PYTHON").unwrap_or("python".into());
+    let helper = std::env::var_os("NEXUS_BROWSER_HELPER")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("browser_request.py")
+        });
+    // ponytail: one process per browser request; keep the exact upstream client
+    // instead of maintaining a second implementation of its TLS/browser profile.
+    let mut child = tokio::process::Command::new(python)
+        .arg(helper)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .context("Cannot start curl_cffi Chrome client")?;
+    {
+        let payload = json!({"method": method, "url": url.as_str(), "cookie": cookie, "referer": referer, "form": form});
+        let mut input = child
+            .stdin
+            .take()
+            .context("Cannot open Chrome client input")?;
+        input
+            .write_all(&serde_json::to_vec(&payload)?)
+            .await
+            .context("Cannot send Chrome client request")?;
+        input.shutdown().await?;
+    }
+    let output = tokio::time::timeout(Duration::from_secs(35), child.wait_with_output())
+        .await
+        .context("curl_cffi Chrome request timed out")?
+        .context("curl_cffi Chrome client failed")?;
+    if !output.status.success() {
+        bail!("curl_cffi Chrome request failed");
+    }
+    serde_json::from_slice(&output.stdout).context("Invalid Chrome client response")
+}
+
 async fn nxm_download_link(
     client: &Client,
     settings: &Settings,
@@ -210,15 +264,18 @@ async fn nxm_download_link(
         "https://www.nexusmods.com/{game}/mods/{mod_id}?tab=files&file_id={file_id}&nmm=1"
     ))?;
     for _ in 0..4 {
-        let mut response = client.get(page.clone())
-            .header("Cookie", cookie)
-            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-            .send().await.map_err(|_| anyhow::anyhow!("Nexus file page network error or timeout"))?;
-        if response.status().is_redirection() {
+        let response = browser_request(
+            "GET",
+            &page,
+            cookie,
+            &format!("https://www.nexusmods.com/{game}/mods/{mod_id}?tab=files"),
+            None,
+        )
+        .await?;
+        if (300..400).contains(&response.status) {
             let location = response
-                .headers()
-                .get("location")
-                .and_then(|value| value.to_str().ok())
+                .location
+                .as_deref()
                 .context("File page redirect has no location")?;
             let next = page.join(location).context("Invalid file page redirect")?;
             if next.scheme() != "https"
@@ -232,24 +289,10 @@ async fn nxm_download_link(
             page = next;
             continue;
         }
-        if !response.status().is_success() {
-            bail!(
-                "Nexus file page returned HTTP {}",
-                response.status().as_u16()
-            );
+        if !(200..300).contains(&response.status) {
+            bail!("Nexus file page returned HTTP {}", response.status);
         }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| anyhow::anyhow!("Interrupted file page response"))?
-        {
-            if bytes.len() + chunk.len() > 4 * 1024 * 1024 {
-                bail!("Nexus file page exceeds size limit");
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        let html = String::from_utf8_lossy(&bytes);
+        let html = response.text;
         for segment in html.split("nxm://").skip(1) {
             let end = segment
                 .find(|c: char| c.is_whitespace() || "\"'<>".contains(c))
@@ -331,15 +374,20 @@ pub async fn download_link(
         .ok()
         .and_then(|data| data["id"].as_u64());
         if let Some(game_id) = game_id {
-            let response = client.post("https://www.nexusmods.com/Core/Libs/Common/Managers/Downloads?GenerateDownloadUrl")
-                .header("Cookie", &cookie).header("X-Requested-With", "XMLHttpRequest")
-                .header("Origin", "https://www.nexusmods.com")
-                .header("Referer", format!("https://www.nexusmods.com/{game}/mods/{mod_id}?tab=files"))
-                .form(&[("fid", file_id.to_string()), ("game_id", game_id.to_string())])
-                .send().await;
+            let endpoint = Url::parse(
+                "https://www.nexusmods.com/Core/Libs/Common/Managers/Downloads?GenerateDownloadUrl",
+            )?;
+            let response = browser_request(
+                "POST",
+                &endpoint,
+                &cookie,
+                &format!("https://www.nexusmods.com/{game}/mods/{mod_id}?tab=files"),
+                Some(json!({"fid": file_id.to_string(), "game_id": game_id.to_string()})),
+            )
+            .await;
             if let Ok(response) = response {
-                if response.status().is_success() {
-                    if let Ok(data) = response.json::<Value>().await {
+                if (200..300).contains(&response.status) {
+                    if let Ok(data) = serde_json::from_str::<Value>(&response.text) {
                         if let Some(url) = data["url"].as_str().and_then(validate_download) {
                             println!("Download link resolved through session cookie");
                             return Ok(url);
@@ -348,7 +396,7 @@ pub async fn download_link(
                 } else {
                     cookie_error = format!(
                         "Cookie endpoint returned HTTP {}; {cookie_error}",
-                        response.status().as_u16()
+                        response.status
                     );
                 }
             }

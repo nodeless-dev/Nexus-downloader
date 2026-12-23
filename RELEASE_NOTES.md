@@ -6,8 +6,9 @@ Nexus Downloader 1.1.0
 - Filtres de la file et suppression de l'historique des tâches terminées.
 - Huit connexions HTTP/1.1 distinctes, détection des plages par une vraie requête Range et résolution NXM rétablie.
 - Erreurs de résolution plus précises, sans afficher les cookies ou les clés de téléchargement.
+- Client Chrome restauré : les pages NXM et les requêtes de session utilisent réellement `curl_cffi` avec `impersonate="chrome124"`, comme dans le projet d'origine. Le backend reste en Rust.
 
 Image : `ghcr.io/nodeless-dev/nexus-downloader:1.1.0`.
 Le fichier joint `compose.yaml` conserve `8000:8000`, `./config` et `./downloads`, sans `.env`.
 
-Les pauses ne survivent pas au redémarrage du service. Le débit réel n'a pas été mesuré : aucune suppression d'un plafond Nexus n'est garantie. Le client ne reproduit pas l'empreinte TLS Chrome de curl_cffi.
+Les pauses ne survivent pas au redémarrage du service. Le débit réel n'a pas été mesuré : aucune suppression d'un plafond Nexus n'est garantie.
