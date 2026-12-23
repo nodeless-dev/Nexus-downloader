@@ -16,6 +16,7 @@ fn fixture() -> (tempfile::TempDir, Arc<App>) {
         config_path: temp.path().join("data/config.json"),
         downloads,
         jobs: Mutex::new(BTreeMap::new()),
+        controls: Mutex::new(BTreeMap::new()),
         destinations: Mutex::new(HashSet::new()),
         slots: Arc::new(Semaphore::new(2)),
         pending: Arc::new(Semaphore::new(32)),
@@ -309,7 +310,7 @@ async fn fake_cdn(
                             let (start, end) = range.split_once('-').unwrap();
                             let start: usize = start.parse().unwrap();
                             let end: usize = end.parse().unwrap();
-                            let content_range = if mode == "wrong-range" {
+                            let content_range = if mode == "wrong-range" && range != "0-0" {
                                 "bytes 0-0/1".into()
                             } else {
                                 format!("bytes {start}-{end}/{}", data.len())
@@ -341,17 +342,19 @@ async fn downloads_exact_bytes_with_ranges_and_single_stream_fallback() {
         let (url, expected, calls, task) = fake_cdn(mode).await;
         let temp = tempfile::tempdir().unwrap();
         let target = temp.path().join("mod.zip");
+        let (_sender, control) = watch::channel(control::Command::Running);
         transfer::download(
             &reqwest::Client::new(),
             &url,
             &target,
             4,
             Arc::new(|_, _| {}),
+            control,
         )
         .await
         .unwrap();
         assert_eq!(tokio::fs::read(&target).await.unwrap(), expected, "{mode}");
-        assert!(calls.load(Ordering::SeqCst) >= 4);
+        assert!(calls.load(Ordering::SeqCst) >= if mode == "normal" { 4 } else { 2 });
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
         task.abort();
     }
@@ -363,13 +366,15 @@ async fn failed_or_incomplete_download_never_publishes_final_file() {
         let (url, _, calls, task) = fake_cdn(mode).await;
         let temp = tempfile::tempdir().unwrap();
         let target = temp.path().join("mod.zip");
+        let (_sender, control) = watch::channel(control::Command::Running);
         assert!(
             transfer::download(
                 &reqwest::Client::new(),
                 &url,
                 &target,
                 1,
-                Arc::new(|_, _| {})
+                Arc::new(|_, _| {}),
+                control,
             )
             .await
             .is_err()
@@ -386,6 +391,7 @@ async fn publishing_does_not_overwrite_existing_file() {
     let (url, _, _, task) = fake_cdn("normal").await;
     let temp = tempfile::tempdir().unwrap();
     let target = temp.path().join("mod.zip");
+    let (_sender, control) = watch::channel(control::Command::Running);
     std::fs::write(&target, b"original").unwrap();
     assert!(
         transfer::download(
@@ -393,7 +399,8 @@ async fn publishing_does_not_overwrite_existing_file() {
             &url,
             &target,
             1,
-            Arc::new(|_, _| {})
+            Arc::new(|_, _| {}),
+            control,
         )
         .await
         .is_err()

@@ -1,11 +1,12 @@
 mod config;
+mod control;
 mod nexus;
 mod transfer;
 
 use anyhow::{Context, Result, bail};
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
@@ -25,6 +26,7 @@ use tokio::sync::{Semaphore, watch};
 #[derive(Clone, Serialize)]
 struct Job {
     id: String,
+    created_at: u64,
     filename: String,
     save_path: String,
     completed_bytes: u64,
@@ -41,6 +43,7 @@ struct App {
     config_path: PathBuf,
     downloads: PathBuf,
     jobs: Mutex<BTreeMap<String, Job>>,
+    controls: Mutex<BTreeMap<String, watch::Sender<control::Command>>>,
     destinations: Mutex<HashSet<PathBuf>>,
     slots: Arc<Semaphore>,
     pending: Arc<Semaphore>,
@@ -107,6 +110,9 @@ fn router(app: Arc<App>) -> Router {
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
         .route("/api/settings", get(settings).post(save_settings))
         .route("/api/downloads", get(downloads))
+        .route("/api/downloads/{id}", axum::routing::delete(remove_download))
+        .route("/api/downloads/{id}/pause", post(pause_download))
+        .route("/api/downloads/{id}/resume", post(resume_download))
         .route("/api/analyze", post(analyze))
         .route("/api/download", post(enqueue))
         .route("/api/folder/select", post(folder_select))
@@ -148,6 +154,60 @@ async fn save_settings(State(app): State<Arc<App>>, Json(patch): Json<SettingsPa
 }
 async fn downloads(State(app): State<Arc<App>>) -> Json<Vec<Job>> {
     Json(app.jobs.lock().unwrap().values().cloned().collect())
+}
+
+fn command(app: &App, id: &str, action: control::Command) -> ApiResult {
+    let sender = app
+        .controls
+        .lock()
+        .unwrap()
+        .get(id)
+        .cloned()
+        .ok_or_else(|| ApiError(StatusCode::CONFLICT, "Download is no longer active".into()))?;
+    let mut jobs = app.jobs.lock().unwrap();
+    let job = jobs
+        .get_mut(id)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Download not found".into()))?;
+    if job.status == "Completed" || job.status.starts_with("Failed") {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Download is no longer active".into(),
+        ));
+    }
+    if action == control::Command::Running && job.status != "Paused" {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Download is not paused".into(),
+        ));
+    }
+    sender
+        .send(action)
+        .map_err(|_| ApiError(StatusCode::CONFLICT, "Download is no longer active".into()))?;
+    job.status = if action == control::Command::Paused {
+        "Paused"
+    } else {
+        "Queued"
+    }
+    .into();
+    job.speed = "0 MB/s".into();
+    Ok(Json(json!({"success": true})))
+}
+async fn pause_download(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    command(&app, &id, control::Command::Paused)
+}
+async fn resume_download(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    command(&app, &id, control::Command::Running)
+}
+async fn remove_download(State(app): State<Arc<App>>, Path(id): Path<String>) -> ApiResult {
+    app.jobs
+        .lock()
+        .unwrap()
+        .remove(&id)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Download not found".into()))?;
+    if let Some(sender) = app.controls.lock().unwrap().get(&id) {
+        let _ = sender.send(control::Command::Cancelled);
+    }
+    Ok(Json(json!({"success": true})))
 }
 #[derive(Deserialize)]
 struct Analyze {
@@ -219,6 +279,10 @@ async fn enqueue(State(app): State<Arc<App>>, Json(body): Json<Download>) -> Api
             id.clone(),
             Job {
                 id: id.clone(),
+                created_at: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64,
                 filename: body.file_name,
                 save_path: save_path.clone(),
                 completed_bytes: 0,
@@ -232,20 +296,30 @@ async fn enqueue(State(app): State<Arc<App>>, Json(body): Json<Download>) -> Api
         );
     }
     let task_id = id.clone();
+    let (requested, requested_rx) = watch::channel(control::Command::Running);
+    let (execution, mut execution_rx) = watch::channel(control::Command::Paused);
+    app.controls
+        .lock()
+        .unwrap()
+        .insert(id.clone(), requested.clone());
     let mut shutdown = app.shutdown.subscribe();
     tokio::spawn(async move {
         let task = async {
-            let _slot = app
-                .slots
-                .acquire()
-                .await
-                .context("Download queue stopped")?;
-            app.jobs.lock().unwrap().get_mut(&task_id).unwrap().status = "Resolving".into();
+            control::ready(&mut execution_rx).await?;
             let settings = app.settings.lock().unwrap().clone();
-            let url =
-                nexus::download_link(&app.api, &settings, &body.game_id, mod_id, file_id).await?;
-            app.jobs.lock().unwrap().get_mut(&task_id).unwrap().status = "Downloading".into();
-            let start = Instant::now();
+            let url = loop {
+                control::ready(&mut execution_rx).await?;
+                if let Some(job) = app.jobs.lock().unwrap().get_mut(&task_id) {
+                    if job.status != "Paused" {
+                        job.status = "Resolving".into();
+                    }
+                }
+                tokio::select! {
+                    url = nexus::download_link(&app.api, &settings, &body.game_id, mod_id, file_id) => break url?,
+                    changed = execution_rx.changed() => { changed.context("Cancelled")?; }
+                }
+            };
+            let speed_sample = Mutex::new((Instant::now(), 0_u64));
             let progress_app = app.clone();
             let progress_id = task_id.clone();
             let progress: transfer::Progress = Arc::new(move |bytes, total| {
@@ -257,20 +331,46 @@ async fn enqueue(State(app): State<Arc<App>>, Json(body): Json<Download>) -> Api
                     } else {
                         0
                     };
-                    job.speed = format!(
-                        "{:.1} MB/s",
-                        bytes as f64 / start.elapsed().as_secs_f64().max(0.001) / 1_048_576.0
-                    );
+                    if job.status == "Paused" {
+                        job.speed = "0 MB/s".into();
+                        return;
+                    }
+                    job.status = "Downloading".into();
+                    let mut sample = speed_sample.lock().unwrap();
+                    let elapsed = sample.0.elapsed().as_secs_f64();
+                    if elapsed >= 0.5 || bytes < sample.1 {
+                        job.speed = format!(
+                            "{:.1} MB/s",
+                            bytes.saturating_sub(sample.1) as f64
+                                / elapsed.max(0.001)
+                                / 1_048_576.0
+                        );
+                        *sample = (Instant::now(), bytes);
+                    }
                 }
             });
-            transfer::download(&app.cdn, &url, &output, app.streams, progress).await
+            transfer::download(
+                &app.cdn,
+                &url,
+                &output,
+                app.streams,
+                progress,
+                execution_rx.clone(),
+            )
+            .await
         };
+        let managed = control::managed(app.slots.clone(), requested_rx, execution, task);
+        tokio::pin!(managed);
         let result = if *shutdown.borrow() {
-            Err(anyhow::anyhow!("Interrupted by server shutdown"))
+            let _ = requested.send(control::Command::Cancelled);
+            managed.await
         } else {
             tokio::select! {
-                result = task => result,
-                _ = shutdown.changed() => Err(anyhow::anyhow!("Interrupted by server shutdown")),
+                result = &mut managed => result,
+                _ = shutdown.changed() => {
+                    let _ = requested.send(control::Command::Cancelled);
+                    managed.await
+                },
             }
         };
         if let Some(job) = app.jobs.lock().unwrap().get_mut(&task_id) {
@@ -284,6 +384,7 @@ async fn enqueue(State(app): State<Arc<App>>, Json(body): Json<Download>) -> Api
             job.speed = "0 KB/s".into();
         }
         app.destinations.lock().unwrap().remove(&output);
+        app.controls.lock().unwrap().remove(&task_id);
         drop(permit);
     });
     Ok(Json(
@@ -332,6 +433,7 @@ async fn main() -> Result<()> {
         config_path,
         downloads,
         jobs: Mutex::new(BTreeMap::new()),
+        controls: Mutex::new(BTreeMap::new()),
         destinations: Mutex::new(HashSet::new()),
         slots: Arc::new(Semaphore::new(number("NEXUS_MAX_DOWNLOADS", 2, 8)?)),
         pending: Arc::new(Semaphore::new(32)),

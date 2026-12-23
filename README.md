@@ -1,7 +1,7 @@
 # Nexus Downloader — Rust + Docker
 
 Fork de [adamikoo/Nexus-downloader](https://github.com/adamikoo/Nexus-downloader).
-Backend **Rust (Axum/Tokio)**, interface **React/Tailwind** d'origine conservée.
+Backend **Rust (Axum/Tokio)**, interface **React** simplifiée, en français.
 Usage sur le réseau local, sans authentification et sans fichier `.env`.
 
 ## Démarrage
@@ -12,7 +12,7 @@ Télécharger `compose.yaml` depuis la [dernière release](https://github.com/no
 docker compose -f compose.yaml up -d
 ```
 
-Ouvrir **http://localhost:8000**, enregistrer la clé API dans **API Settings**,
+Ouvrir **http://localhost:8000**, enregistrer la clé API dans **Paramètres**,
 puis coller l'URL d'un mod ou d'une collection. Depuis un autre appareil, utiliser
 l'adresse du serveur Docker avec le port 8000. Le cookie de session est facultatif.
 
@@ -21,7 +21,7 @@ Le Compose reste minimal :
 ```yaml
 services:
   nexus-downloader:
-    image: ghcr.io/nodeless-dev/nexus-downloader:1.0.2
+    image: ghcr.io/nodeless-dev/nexus-downloader:1.1.0
     ports:
       - "8000:8000"
     volumes:
@@ -50,8 +50,16 @@ Protéger également les sauvegardes. Aucun chiffrement maison n'est ajouté.
 
 Dans les paramètres, `********` conserve une valeur existante ; vider le champ
 puis enregistrer la supprime. Aucun identifiant ne va dans le Compose.
-**Choose Folder** accepte un chemin interne comme `/downloads/skyrim`.
-**Open Folder** rappelle où récupérer les fichiers sur l'hôte.
+Le champ **Dossier de destination** accepte un chemin interne comme `/downloads/skyrim`.
+Sélectionner les fichiers, puis cliquer sur **Télécharger** pour les ajouter à la file.
+
+Chaque tâche dispose de **Pause**, **Reprendre** et **Supprimer**. Une pause libère
+une place dans la file et ferme les connexions réseau. Les morceaux reçus restent
+sur disque ; la reprise redemande les plages restantes, si le serveur les accepte.
+Sans prise en charge des plages, le transfert reprend depuis le début.
+**Supprimer** annule la tâche et nettoie ses fichiers temporaires. **Retirer** et
+**Vider les terminés** effacent seulement l'historique, sans supprimer les archives.
+Les pauses ne sont pas conservées après un redémarrage du service.
 
 Pour arrêter ou consulter les logs :
 
@@ -86,7 +94,7 @@ lorsque le service est arrêté.
 **Le client Rust ne reproduit pas l'empreinte TLS Chrome de `curl_cffi`.**
 Nexus ou Cloudflare peuvent refuser la méthode par cookie. L'API peut demander
 un compte Premium pour délivrer les liens. Aucun contournement ni gain de débit
-n'est garanti. React/Tailwind/Babel restent chargés depuis des CDN : le navigateur
+n'est garanti. React et Babel restent chargés depuis des CDN : le navigateur
 doit accéder à Internet et ces scripts tiers s'exécutent dans la page.
 
 ## Développement
